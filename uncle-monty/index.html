@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Uncle Monty’s Revenge — The empty theatre</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#080607;color:#eee4ce;font-family:Georgia,serif}canvas{display:block;width:100%;height:100%;touch-action:none}button{cursor:pointer;font:inherit;color:inherit;background:#251b17;border:1px solid #8d7148;padding:12px 19px;border-radius:2px}button:hover:not(:disabled){background:#46301e}button:disabled{opacity:.45;cursor:default}.panel{position:fixed;z-index:3;left:0;right:0;top:0;bottom:0;display:grid;place-items:center;pointer-events:none;background:radial-gradient(ellipse at center,transparent 12%,#070506a8 100%)}.intro{pointer-events:auto;max-width:540px;margin:20px;padding:34px 36px;background:#100d0bec;border:1px solid #795c39;box-shadow:0 18px 80px #0009;text-align:center}.kicker{font:11px system-ui,sans-serif;letter-spacing:.23em;text-transform:uppercase;color:#c1a36d}.intro h1{font-weight:normal;font-size:clamp(32px,6vw,55px);line-height:.98;margin:17px 0 22px}.intro p{line-height:1.6;color:#c6bba8;font-size:16px}.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:24px}.small{font:12px/1.6 system-ui,sans-serif;color:#b7ac9b}.hud{position:fixed;inset:0;z-index:2;pointer-events:none;display:none}.top{position:absolute;left:20px;right:20px;top:18px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.top button{pointer-events:auto;padding:8px 12px;font-size:12px}.top span{padding:10px 0;font:11px system-ui;letter-spacing:.13em;text-transform:uppercase;color:#e9d4a9}.subtitle{position:absolute;bottom:12%;left:50%;transform:translateX(-50%);max-width:min(580px,85%);width:max-content;text-align:center;font-size:clamp(18px,3vw,26px);font-style:italic;text-shadow:0 2px 8px #000;opacity:0;transition:opacity .6s}.subtitle.visible{opacity:1}.hint{position:absolute;bottom:20px;left:20px;color:#cabcaa;font:12px system-ui;background:#090708ad;padding:8px 10px}.reticle{position:absolute;left:50%;top:50%;width:5px;height:5px;background:#e6cc99;border-radius:50%;opacity:.5}.error{color:#f2ae8b;min-height:1.5em}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="launch" class="panel"><div class="intro"><div class="kicker">An experiment in immersive theatre</div><h1>Uncle Monty’s<br>Revenge</h1><p>The house is empty. The candles are lit.<br>There is a part to play.</p><div class="actions"><button id="desktop">Enter on desktop</button><button id="vr" disabled>Checking VR…</button></div><p class="small" id="support">Use a mouse and keyboard, or Meta Quest with hand tracking.</p><div class="small error" id="error"></div></div></div>
+<div class="hud" id="hud"><div class="top"><span>The empty theatre</span><div><button id="reset">Restart scene</button> <button id="leave">Exit preview</button></div></div><div class="reticle"></div><div class="subtitle" id="subtitle" aria-live="polite"></div><div class="hint" id="hint">Drag to look · WASD to move · Click skull to pick up / put down</div></div>
+<script type="module">
+import * as T from 'three';
+const $=id=>document.getElementById(id);
+const scene=new T.Scene();scene.background=new T.Color(0x080608);scene.fog=new T.FogExp2(0x080608,.058);
+const camera=new T.PerspectiveCamera(65,innerWidth/innerHeight,.035,60);camera.position.set(0,1.65,.1);camera.rotation.order='YXZ';camera.rotation.x=-.075;
+const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.25;renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local-floor');renderer.xr.setFramebufferScaleFactor(.9);document.body.prepend(renderer.domElement);
+const group=(parent=scene)=>{const g=new T.Group();parent.add(g);return g};
+const mat=(color,roughness=.85,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness});
+const mesh=(geo,material,parent,x=0,y=0,z=0)=>{const m=new T.Mesh(geo,material);m.position.set(x,y,z);parent.add(m);return m};
+const box=(w,h,d,material,parent,x=0,y=0,z=0)=>mesh(new T.BoxGeometry(w,h,d),material,parent,x,y,z);
+const ball=(r,material,parent,x,y,z,sx=1,sy=1,sz=1)=>{const m=mesh(new T.SphereGeometry(r,20,14),material,parent,x,y,z);m.scale.set(sx,sy,sz);return m};
+const cylinder=(r1,r2,h,material,parent,x,y,z,n=24)=>mesh(new T.CylinderGeometry(r1,r2,h,n),material,parent,x,y,z);
+const ambient=new T.HemisphereLight(0xc9bdd8,0x473226,.42);scene.add(ambient);
+const rim=new T.DirectionalLight(0x9caad9,.65);rim.position.set(-3,3,-2);scene.add(rim);
+const warm=new T.PointLight(0xffa453,3.2,8,2);warm.position.set(0,2,-2);scene.add(warm);
+const spot=new T.SpotLight(0xffd5a0,85,15,.33,.58,1.35);spot.position.set(0,5.1,1);scene.add(spot,spot.target);spot.target.position.set(0,0,0);
+const black=mat(0x100d12),wood=mat(0x30201b),gold=mat(0x9c7544,.43,.6),velvet=mat(0x480c19,.95),deep=mat(0x1f090f),bone=mat(0xd9c5a0,.68),socket=mat(0x201711,.93),brass=mat(0x77512d,.43,.65);
+const stage=group();
+const floor=cylinder(4.3,4.4,.22,wood,stage,0,-.11,0,96);cylinder(4.39,4.47,.07,gold,stage,0,-.19,0,96);
+for(let i=-13;i<=13;i++){const z=i*.31;const half=Math.sqrt(Math.max(0,4.27**2-z*z));box(half*2,.003,.014,black,stage,0,.002,z)}
+box(24,.3,24,black,scene,0,-.43,0);
+const back=group();box(9,4.7,.3,black,back,0,2.3,-3.65);
+for(const side of [-1,1]){
+ for(let i=0;i<13;i++){let x=side*(2.12+i*.17);let fold=0.09*Math.sin(i*.85);const curtain=cylinder(.15,.17,4.2,i%3===0?deep:velvet,back,x,2.08,-3.39+fold);curtain.scale.z=.45;}
+ box(.18,4.5,.34,gold,back,side*3.98,2.22,-3.28);box(.28,.16,.44,brass,back,side*3.98,.12,-3.28);
+}
+box(8.2,.25,.4,gold,back,0,4.43,-3.3);box(8.2,.10,.45,brass,back,0,4.25,-3.3);
+for(let i=0;i<39;i++){const x=(i-19)*.205;const h=.43+.18*Math.cos(x*1.2);cylinder(.13,.16,h,velvet,back,x,4.13-h/2,-3.18).scale.z=.55}
+const footlights=group();const flames=[];
+function candle(x,y,z,h=.25){const c=group(footlights);c.position.set(x,y,z);cylinder(.055,.07,.045,brass,c,0,.03,0);cylinder(.024,.029,h,mat(0xdbc8a2),c,0,h/2+.05,0);box(.008,.045,.008,black,c,0,h+.065,0);const flame=ball(.032,new T.MeshBasicMaterial({color:0xffb94d}),c,0,h+.11,0,.53,1.8,.53);const core=ball(.019,new T.MeshBasicMaterial({color:0xfff2c9}),c,0,h+.10,0,.52,1.45,.52);const light=new T.PointLight(0xffa346,.43,2.8,2);light.position.set(0,h+.12,0);c.add(light);flames.push({flame,core,light,phase:x*4+z});}
+for(let i=0;i<9;i++){const a=2.9+i*.45;candle(Math.cos(a)*3.52,0,Math.sin(a)*3.52,.25+(i%3)*.07)}
+for(const side of [-1,1]){const x=side*1.85; cylinder(.13,.23,.72,wood,stage,x,.36,-2.05);candle(x,.72,-2.05,.35);candle(x+.14,.72,-2.05,.23)}
+// Empty audience: rows of upholstered seats beyond the edge of the stage.
+for(let row=0;row<4;row++)for(let j=-6;j<=6;j++){const x=j*.61,z=4.8+row*.8,b=group();b.position.set(x,-.21+row*.10,z);box(.48,.14,.48,deep,b,0,.39,0);box(.48,.46,.14,velvet,b,0,.68,.20);for(const side of [-1,1])box(.05,.48,.39,black,b,side*.26,.29,0)}
+// Skull sculpt: cranium, recessed sockets, cheekbones, jaw and individual teeth.
+const skull=group();function sculpt(parent){const g=group(parent);
+ ball(.10,bone,g,0,.04,0,.96,1.03,.85);ball(.076,bone,g,0,-.020,.039,.98,.76,.78);
+ for(const side of [-1,1]){ball(.035,socket,g,side*.043,.016,.077,1,.88,.35);ball(.025,bone,g,side*.058,-.025,.064,1.25,.60,1);ball(.019,bone,g,side*.054,-.056,.037,.65,1.5,.7)}
+ const nose=mesh(new T.ConeGeometry(.021,.035,3),socket,g,0,-.018,.091);nose.rotation.z=Math.PI; nose.scale.z=.28;
+ ball(.044,bone,g,0,-.068,.050,1.25,.44,.75);box(.083,.009,.029,socket,g,0,-.046,.073);
+ for(let i=0;i<8;i++){let x=(i-3.5)*.0105;for(let r=0;r<2;r++)box(.009,.011,.009,bone,g,x,-.041-r*.013,.086-.10*x*x)}
+ return g;
+}
+sculpt(skull);
+const rest=new T.Vector3(0,1.065,-.72);skull.position.copy(rest);skull.rotation.y=.13;
+const stand=group(stage);stand.position.set(0,0,-.72);cylinder(.18,.24,.09,wood,stand,0,.045,0);cylinder(.075,.11,.83,wood,stand,0,.47,0);cylinder(.21,.17,.065,gold,stand,0,.91,0);cylinder(.185,.21,.046,deep,stand,0,.965,0);
+// A theatrical 'mirror': an embodied double, not a pixel-perfect optical reflection.
+const mirror=group();mirror.position.set(0,0,-3.28);
+box(1.57,2.49,.12,gold,mirror,0,1.56,0);box(1.43,2.34,.14,black,mirror,0,1.56,.024);box(1.32,2.22,.025,mat(0x182029,.45,.15),mirror,0,1.56,.108);
+for(const s of [-1,1]){box(.06,2.40,.07,brass,mirror,s*.705,1.56,.12);box(1.48,.065,.07,brass,mirror,0,1.56+s*1.18,.12)}
+const double=group(mirror);double.position.set(0,.3,.25);const cloak=mat(0x201f2c,.95),face=mat(0x9c9387,.9),darkFace=mat(0x1b1920);
+const torso=mesh(new T.ConeGeometry(.28,.78,8),cloak,double,0,.52,0);torso.rotation.z=Math.PI;
+const shoulders=ball(.21,cloak,double,0,.92,0,1.3,.55,.50);const head=group(double);head.position.set(0,1.22,0);ball(.16,face,head,0,0,0,.75,1,.64);ball(.17,darkFace,head,0,.045,-.035,.75,.8,.65);
+for(const side of [-1,1])ball(.017,darkFace,head,side*.043,.008,.095,1,.55,.45);
+const mirroredHands=[-1,1].map(s=>ball(.052,face,double,s*.29,.64,.03,.7,1.25,.7));
+const reflectionLight=new T.PointLight(0x9eaad4,.75,2.2,2);reflectionLight.position.set(0,2.3,-2.65);scene.add(reflectionLight);
+const reflectedSkull=group(double);sculpt(reflectedSkull);reflectedSkull.scale.setScalar(.65);reflectedSkull.visible=false;
+// Caption inside the world, visible in immersive VR as well as desktop.
+const cv=document.createElement('canvas');cv.width=1024;cv.height=192;const ctx=cv.getContext('2d');const tex=new T.CanvasTexture(cv);tex.colorSpace=T.SRGBColorSpace;
+const caption=mesh(new T.PlaneGeometry(1.85,.347),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,opacity:0}),scene);caption.position.set(0,2.85,-2.95);
+function setCaption(line){ctx.clearRect(0,0,cv.width,cv.height);ctx.font='italic 46px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';ctx.shadowBlur=12;ctx.shadowColor='#000';ctx.fillStyle='#f1dec0';const words=line.split(' ');let rows=[''];for(let w of words){let i=rows.length-1;if(ctx.measureText(rows[i]+' '+w).width>940&&rows[i])rows.push(w);else rows[i]+=(rows[i]?' ':'')+w;}rows.forEach((r,i)=>ctx.fillText(r,512,96+(i-(rows.length-1)/2)*53));tex.needsUpdate=true;caption.material.opacity=line?1:0;$('subtitle').textContent=line;$('subtitle').classList.toggle('visible',!!line)}
+let active=false,mode='desktop',held=null,firstLift=false,startTime=0,heard=false,captionUntil=0,desktopYaw=0,desktopPitch=-.075;
+const v=new T.Vector3(),headPos=new T.Vector3(),eyeDir=new T.Vector3(),desktopGrab=new T.Vector3(),pinchPoint=[new T.Vector3(),new T.Vector3()];
+const hands=[0,1].map(i=>{const h=renderer.xr.getHand(i);scene.add(h);const dots=[];for(let j=0;j<25;j++){const d=ball(.008,new T.MeshBasicMaterial({color:0xe8bd8a,transparent:true,opacity:.74}),scene,0,0,0);d.visible=false;dots.push(d);}return {h,dots,pinched:false,valid:false}});
+let audioCtx, spatialAudio=null;
+function initAudio(){try{audioCtx ||=new(window.AudioContext||window.webkitAudioContext)();audioCtx.resume();}catch{}}
+function knockBehind(){if(!audioCtx)return;const t=audioCtx.currentTime;const buffer=audioCtx.createBuffer(1,Math.floor(audioCtx.sampleRate*.19),audioCtx.sampleRate);const data=buffer.getChannelData(0);for(let i=0;i<data.length;i++){let x=i/audioCtx.sampleRate;data[i]=(Math.sin(x*2*Math.PI*100)*.65+(Math.random()*2-1)*.35)*Math.exp(-x*32)*.3;}const p=audioCtx.createPanner();p.panningModel='HRTF';p.distanceModel='inverse';p.refDistance=1;p.positionX.value=0;p.positionY.value=1.4;p.positionZ.value=2.2;p.connect(audioCtx.destination);for(let i=0;i<2;i++){const src=audioCtx.createBufferSource();src.buffer=buffer;src.connect(p);src.start(t+i*.34);}}
+function say(line,secs=8){setCaption(line);captionUntil=performance.now()+secs*1000;if('speechSynthesis'in window){speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(line);u.lang='en-GB';u.rate=.78;u.pitch=.72;u.volume=.8;const voice=speechSynthesis.getVoices().find(v=>v.lang==='en-GB'&&/daniel|male|george/i.test(v.name))||speechSynthesis.getVoices().find(v=>v.lang==='en-GB');if(voice)u.voice=voice;speechSynthesis.speak(u)}}
+function begin(m){initAudio();mode=m;active=true;reset();$('launch').style.display='none';$('hud').style.display=m==='desktop'?'block':'none';}
+function reset(){held=null;firstLift=false;heard=false;startTime=performance.now();captionUntil=0;skull.position.copy(rest);skull.rotation.set(0,.13,0);setCaption('');if('speechSynthesis'in window)speechSynthesis.cancel();if(mode==='desktop'){camera.position.set(0,1.65,.1);desktopYaw=0;desktopPitch=-.075;camera.rotation.set(desktopPitch,desktopYaw,0,'YXZ')} }
+function grab(owner){held=owner;if(!firstLift){firstLift=true;say('Alas, poor Yorick. I knew him, Horatio.',7)}}
+function drop(){held=null;skull.position.copy(rest);skull.rotation.set(0,.13,0)}
+$('desktop').onclick=()=>begin('desktop');$('reset').onclick=reset;$('leave').onclick=()=>{active=false;drop();if('speechSynthesis'in window)speechSynthesis.cancel();setCaption('');$('hud').style.display='none';$('launch').style.display='grid'};
+async function checkVR(){if(!navigator.xr){$('vr').textContent='VR unavailable';$('support').textContent='Desktop preview is available here. Use the Quest browser over HTTPS for VR.';return}try{let supported=await navigator.xr.isSessionSupported('immersive-vr');$('vr').disabled=!supported;$('vr').textContent=supported?'Enter in VR':'VR unavailable';}catch{$('vr').textContent='VR unavailable'}}
+checkVR();$('vr').onclick=async()=>{initAudio();try{const session=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor','hand-tracking'],optionalFeatures:['bounded-floor']});await renderer.xr.setSession(session);begin('vr');session.addEventListener('end',()=>{active=false;drop();if('speechSynthesis'in window)speechSynthesis.cancel();setCaption('');$('launch').style.display='grid';$('hud').style.display='none';for(const a of hands)for(const d of a.dots)d.visible=false;mode='desktop';camera.position.set(0,1.65,.1);camera.rotation.set(-.075,0,0,'YXZ')});}catch(e){$('error').textContent='Could not enter VR. Enable hand tracking in Quest settings and try again. '+e.message}};
+const keys=new Set();addEventListener('keydown',e=>{if(active&&mode==='desktop'&&['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','escape'].includes(e.key.toLowerCase())){e.preventDefault();keys.add(e.key.toLowerCase());if(e.key==='Escape'&&held)drop()}});addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));addEventListener('blur',()=>keys.clear());
+let down=null, drag=false;const ray=new T.Raycaster(),mouse=new T.Vector2();
+renderer.domElement.addEventListener('pointerdown',e=>{if(!active||mode!=='desktop')return;down=[e.clientX,e.clientY];drag=false;renderer.domElement.setPointerCapture(e.pointerId)});
+renderer.domElement.addEventListener('pointermove',e=>{if(!down)return;const dx=e.clientX-down[0],dy=e.clientY-down[1];if(Math.abs(dx)+Math.abs(dy)>2)drag=true;if(drag){desktopYaw-=dx*.004;desktopPitch=T.MathUtils.clamp(desktopPitch-dy*.004,-1.3,1.3);camera.rotation.set(desktopPitch,desktopYaw,0,'YXZ');down=[e.clientX,e.clientY]}});
+renderer.domElement.addEventListener('pointerup',e=>{if(!down)return;down=null;if(drag)return;if(held==='desktop'){drop();return}mouse.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);ray.setFromCamera(mouse,camera);if(ray.intersectObject(skull,true).length)grab('desktop')});
+renderer.domElement.addEventListener('pointercancel',()=>{down=null;drag=false});
+function handUpdate(frame){for(let i=0;i<2;i++){const a=hands[i];const joints=a.h.joints;const thumb=joints?.['thumb-tip'],index=joints?.['index-finger-tip'];a.valid=!!(frame&&thumb?.visible&&index?.visible);let k=0;
+ for(const joint of Object.values(joints||{})){if(k>=a.dots.length)break;const dot=a.dots[k++];dot.visible=a.valid&&joint.visible;if(dot.visible)joint.getWorldPosition(dot.position)}for(;k<a.dots.length;k++)a.dots[k].visible=false;
+ if(!a.valid){if(held===i)drop();a.pinched=false;continue}thumb.getWorldPosition(v);index.getWorldPosition(pinchPoint[i]);const dist=v.distanceTo(pinchPoint[i]);pinchPoint[i].add(v).multiplyScalar(.5);const now=a.pinched?dist<.043:dist<.025;
+ if(now&&!a.pinched&&held===null&&pinchPoint[i].distanceTo(skull.position)<.18)grab(i);if(!now&&a.pinched&&held===i)drop();a.pinched=now;
+ }}
+let last=performance.now();renderer.setAnimationLoop((time,frame)=>{const dt=Math.min(.05,(time-last)/1000);last=time;
+ if(active){if(mode==='desktop'){const z=(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0),x=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);v.set(x,0,z);if(v.lengthSq())camera.position.add(v.normalize().applyAxisAngle(new T.Vector3(0,1,0),desktopYaw).multiplyScalar(dt*1.6));camera.position.x=T.MathUtils.clamp(camera.position.x,-2.4,2.4);camera.position.z=T.MathUtils.clamp(camera.position.z,-2.1,2.6);}
+ const view=renderer.xr.isPresenting?renderer.xr.getCamera():camera;view.getWorldPosition(headPos);view.getWorldDirection(eyeDir);
+ if(mode==='vr')handUpdate(frame);
+ if(held==='desktop'){desktopGrab.copy(headPos).addScaledVector(eyeDir,.52);desktopGrab.y-=.18;skull.position.copy(desktopGrab);skull.rotation.y=desktopYaw+.18}else if(Number.isInteger(held)&&hands[held].valid){skull.position.copy(pinchPoint[held]);skull.position.y+=.025;skull.rotation.y=Math.atan2(-eyeDir.x,-eyeDir.z)}
+ spot.target.position.lerp(v.set(headPos.x,0,headPos.z),.055);spot.position.x=spot.target.position.x*.7;spot.position.z=spot.target.position.z+.8;
+ double.position.x=T.MathUtils.clamp(-headPos.x*.15,-.39,.39);head.position.y=T.MathUtils.clamp(1.22+(headPos.y-1.65)*.65,.8,1.55);head.rotation.y=T.MathUtils.clamp(-Math.atan2(-eyeDir.x,-eyeDir.z),-.48,.48);head.rotation.x=T.MathUtils.clamp(Math.asin(eyeDir.y),-.45,.45);
+ for(let i=0;i<2;i++){const s=i===0?-1:1;const dest=v.set(s*.29,.64,.03);if(mode==='vr'&&hands[i].valid)dest.set(T.MathUtils.clamp(-(pinchPoint[i].x-headPos.x)*.62,-.5,.5),T.MathUtils.clamp(1.22+(pinchPoint[i].y-headPos.y)*.62,.35,1.6),.05);else if(mode==='desktop'&&held==='desktop'&&i===1)dest.set(.17,1.05,.12);mirroredHands[i].position.lerp(dest,.25)}
+ reflectedSkull.visible=held!==null;if(held!==null)reflectedSkull.position.copy(mirroredHands[held===0?0:1].position).add(v.set(0,.04,.10));
+ if(audioCtx){let l=audioCtx.listener;if(l.positionX){l.positionX.value=headPos.x;l.positionY.value=headPos.y;l.positionZ.value=headPos.z;l.forwardX.value=eyeDir.x;l.forwardY.value=eyeDir.y;l.forwardZ.value=eyeDir.z;l.upX.value=0;l.upY.value=1;l.upZ.value=0;}}
+ if(!heard&&time-startTime>11000&&held===null){heard=true;knockBehind();say('You are late. We have been waiting.',7);}
+ if(captionUntil&&performance.now()>captionUntil){captionUntil=0;setCaption('')}
+ }for(const f of flames){const flicker=1+.09*Math.sin(time*.013+f.phase)+.065*Math.sin(time*.031+f.phase*2);f.flame.scale.y=1.8*flicker;f.flame.position.x=.006*Math.sin(time*.017+f.phase);f.light.intensity=.43*flicker}
+ renderer.render(scene,camera);
+});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script></body></html>
